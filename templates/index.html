@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Smart Allowance Tracker</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #1e3a8a;
+            --accent: #2563eb;
+            --bg: #f8fafc;
+            --card: #ffffff;
+            --text: #0f172a;
+            --muted: #64748b;
+            --danger: #dc2626;
+            --danger-bg: #fef2f2;
+            --warning: #d97706;
+            --warning-bg: #fffbeb;
+            --success: #16a34a;
+        }
+        * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+        body { background: var(--bg); color: var(--text); margin: 0; padding: 20px; }
+        .container { max-width: 1080px; margin: 0 auto; }
+        header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 24px; border-bottom: 2px solid #e2e8f0; padding-bottom: 12px; }
+        header h1 { margin: 0; font-size: 1.5rem; color: var(--primary); }
+        header p { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+        .header-actions { display: flex; gap: 8px; }
+        .card { background: var(--card); border-radius: 10px; padding: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); margin-bottom: 20px; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+        .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+        .grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-bottom: 20px; }
+        .stat-box { background: var(--card); padding: 16px; border-radius: 10px; border-left: 4px solid var(--accent); box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .stat-box.savings { border-left-color: var(--success); }
+        .stat-box.danger { border-left-color: var(--danger); background: var(--danger-bg); }
+        .stat-label { font-size: 0.78rem; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+        .stat-value { font-size: 1.45rem; font-weight: 700; margin-top: 6px; }
+        label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.95rem; margin-bottom: 14px; }
+        button { background: var(--accent); color: white; border: none; padding: 10px 18px; border-radius: 6px; font-weight: 600; cursor: pointer; font-size: 0.95rem; }
+        button:hover { background: var(--primary); }
+        button.archive-btn { background: var(--success); font-size: 0.85rem; padding: 8px 14px; }
+        button.archive-btn:hover { background: #15803d; }
+        button.reset-btn { background: #64748b; font-size: 0.85rem; padding: 8px 14px; }
+        button.del-btn { background: #fee2e2; color: var(--danger); padding: 4px 10px; font-size: 0.8rem; }
+        button.del-btn:hover { background: var(--danger); color: white; }
+        .alert { padding: 14px; border-radius: 8px; margin-bottom: 18px; font-weight: 600; }
+        .alert-warning { background: var(--warning-bg); color: var(--warning); border: 1px solid #fcd34d; }
+        .alert-danger { background: var(--danger-bg); color: var(--danger); border: 1px solid #fecaca; }
+        .progress-track { width: 100%; height: 12px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+        .progress-fill { height: 100%; background: var(--success); transition: width 0.3s ease; }
+        .progress-fill.danger { background: var(--danger); }
+        .chart-wrapper { position: relative; height: 250px; width: 100%; display: flex; justify-content: center; }
+        table { width: 100%; border-collapse: collapse; margin-top: 12px; }
+        th, td { text-align: left; padding: 12px; border-bottom: 1px solid #e2e8f0; font-size: 0.92rem; }
+        th { background: #f1f5f9; color: var(--muted); font-weight: 600; }
+        .badge { padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 600; background: #e2e8f0; }
+        .badge.fixed { background: #dbeafe; color: #1e40af; }
+        .badge.success { background: #dcfce7; color: #166534; }
+        .badge.danger { background: #fee2e2; color: #991b1b; }
+        @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div>
+            <h1>Smart Allowance Tracker</h1>
+            <p>
+                {% if initialized %}
+                    Active Cycle: <strong>{{ config.month_label }}</strong> &bull; Automated Savings Target Protection
+                {% else %}
+                    Real-Time Allowance Monitoring &amp; Automated Savings Target Protection
+                {% endif %}
+            </p>
+        </div>
+        {% if initialized %}
+        <div class="header-actions">
+            <form method="POST" style="margin: 0;">
+                <input type="hidden" name="action" value="archive_month">
+                <button type="submit" class="archive-btn">Close Month &amp; Start Next Month</button>
+            </form>
+            <form method="POST" style="margin: 0;">
+                <input type="hidden" name="action" value="reset">
+                <button type="submit" class="reset-btn">Reset</button>
+            </form>
+        </div>
+        {% endif %}
+    </header>
+
+    {% if not initialized %}
+    <div class="card">
+        <h2>Start New Monthly Allowance Cycle</h2>
+        <form method="POST">
+            <input type="hidden" name="action" value="initialize">
+            <div class="grid-2">
+                <div>
+                    <label for="current_date">Starting Date (Leave blank for today)</label>
+                    <input type="date" id="current_date" name="current_date">
+                </div>
+                <div>
+                    <label for="total_allowance">Total Monthly Allowance (PHP)</label>
+                    <input type="number" step="0.01" min="0" id="total_allowance" name="total_allowance" placeholder="e.g., 15000" required>
+                </div>
+                <div>
+                    <label for="target_savings">Target Savings at End of Month (PHP)</label>
+                    <input type="number" step="0.01" min="0" id="target_savings" name="target_savings" placeholder="e.g., 3000" required>
+                </div>
+                <div>
+                    <label for="daily_fare">Fixed Daily Commute Fare (PHP)</label>
+                    <input type="number" step="0.01" min="0" id="daily_fare" name="daily_fare" placeholder="e.g., 200" required>
+                </div>
+            </div>
+            <button type="submit">Calculate Spending Limit &amp; Start Tracking</button>
+        </form>
+    </div>
+
+    {% else %}
+
+    {% if config.warning_msg %}
+    <div class="alert alert-warning">[WARNING] {{ config.warning_msg }}</div>
+    {% endif %}
+
+    {% if overspending_alert %}
+    <div class="alert alert-danger">
+        [ALERT] You have exceeded your flexible spending pool by &#8369;{{ "%.2f"|format(remaining_balance|abs) }}! Your target savings is now affected.
+    </div>
+    {% endif %}
+
+    <div class="grid-4">
+        <div class="stat-box">
+            <div class="stat-label">Active Date &amp; Days Left</div>
+            <div class="stat-value">{{ config.remaining_days }} Days</div>
+            <small style="color: var(--muted);">Tracking Date: {{ config.active_date }}</small>
+        </div>
+
+        <div class="stat-box savings {% if overspending_alert %}danger{% endif %}">
+            <div class="stat-label">Savings Protection ({{ "%.0f"|format(savings_protection_pct) }}%)</div>
+            <div class="stat-value">&#8369;{{ "%.2f"|format(protected_savings_actual) }}</div>
+            <div class="progress-track">
+                <div id="savingsBar"
+                     class="progress-fill {% if overspending_alert %}danger{% endif %}"
+                     data-pct="{{ savings_protection_pct }}"></div>
+            </div>
+        </div>
+
+        <div class="stat-box {% if remaining_balance < 0 %}danger{% endif %}">
+            <div class="stat-label">Remaining Flexible Pool</div>
+            <div class="stat-value">&#8369;{{ "%.2f"|format(remaining_balance) }}</div>
+            <small style="color: var(--muted);">Initial Pool: &#8369;{{ "%.2f"|format(config.flexible_pool) }}</small>
+        </div>
+
+        <div class="stat-box {% if current_daily_limit < 0 %}danger{% endif %}">
+            <div class="stat-label">Recalculated Daily Limit</div>
+            <div class="stat-value">&#8369;{{ "%.2f"|format(current_daily_limit) }}</div>
+            <small style="color: var(--muted);">
+                {% if next_day_limit is not none %}
+                    Next-Day Pacing: &#8369;{{ "%.2f"|format(next_day_limit) }}/day
+                {% else %}
+                    Last day of the month
+                {% endif %}
+            </small>
+        </div>
+    </div>
+
+    <div id="chartDataBridge"
+         data-savings="{{ protected_savings_actual }}"
+         data-fare="{{ config.total_fare_reserved }}"
+         data-spent="{{ variable_expenses_sum }}"
+         data-remaining="{{ [remaining_balance, 0]|max }}"
+         data-labels='{{ chart_labels | tojson }}'
+         data-values='{{ chart_values | tojson }}'
+         style="display: none;"></div>
+
+    <div class="grid-2">
+        <div class="card">
+            <h3 style="margin-top: 0;">Allowance Allocation Breakdown</h3>
+            <div class="chart-wrapper">
+                <canvas id="allocationChart"></canvas>
+            </div>
+        </div>
+        <div class="card">
+            <h3 style="margin-top: 0;">Logged Expenses by Category</h3>
+            <div class="chart-wrapper">
+                <canvas id="categoryChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <div class="card">
+        <h3 style="margin-top: 0;">Log New Expense (Any Day of {{ config.month_label }})</h3>
+        <form method="POST" class="grid-3" style="align-items: end;">
+            <input type="hidden" name="action" value="add_expense">
+            <div>
+                <label for="expense_date">Expense Date</label>
+                <input type="date" id="expense_date" name="expense_date" value="{{ config.active_date }}" required>
+            </div>
+            <div>
+                <label for="category">Category</label>
+                <select id="category" name="category">
+                    <option value="Food &amp; Drinks">Food &amp; Drinks</option>
+                    <option value="School Supplies">School Supplies</option>
+                    <option value="Personal / Wants">Personal / Wants</option>
+                    <option value="Extra Transport">Extra Transport</option>
+                    <option value="Other">Other</option>
+                </select>
+            </div>
+            <div>
+                <label for="description">Description</label>
+                <input type="text" id="description" name="description" placeholder="e.g., Lunch, Coffee, Printing" required>
+            </div>
+            <div>
+                <label for="amount">Amount Spent (PHP)</label>
+                <input type="number" step="0.01" min="0.01" id="amount" name="amount" placeholder="e.g., 175.00" required>
+            </div>
+            <div>
+                <button type="submit" style="width: 100%; margin-bottom: 14px;">+ Record Expense</button>
+            </div>
+        </form>
+    </div>
+
+    <div class="card">
+        <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+            <h3 style="margin: 0;">Itemized Expense Summary ({{ config.month_label }})</h3>
+            <input type="text" id="searchInput" onkeyup="filterExpenses()" placeholder="Filter by date, category, or item..." style="width: 260px; margin: 0;">
+        </div>
+        <table id="expenseTable">
+            <thead>
+                <tr>
+                    <th>#</th>
+                    <th>Date</th>
+                    <th>Category</th>
+                    <th>Description</th>
+                    <th>Type</th>
+                    <th>Amount (PHP)</th>
+                    <th>Action</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in expenses %}
+                <tr>
+                    <td>{{ loop.index }}</td>
+                    <td><strong>{{ item.date }}</strong></td>
+                    <td>{{ item.category }}</td>
+                    <td>{{ item.description }}</td>
+                    <td>
+                        {% if item.is_fixed == 1 %}
+                        <span class="badge fixed">Daily Commute Fare</span>
+                        {% else %}
+                        <span class="badge">Variable Expense</span>
+                        {% endif %}
+                    </td>
+                    <td><strong>&#8369;{{ "%.2f"|format(item.amount) }}</strong></td>
+                    <td>
+                        <form method="POST" style="margin: 0;">
+                            <input type="hidden" name="action" value="delete_expense">
+                            <input type="hidden" name="expense_id" value="{{ item.id }}">
+                            <button type="submit" class="del-btn">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+            <tfoot>
+                <tr>
+                    <td colspan="5" style="text-align: right; font-weight: 700;">TOTAL EXPENSES LOGGED THIS CYCLE:</td>
+                    <td colspan="2" style="font-weight: 700; color: var(--primary);">&#8369;{{ "%.2f"|format(total_logged_expenses) }}</td>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+    {% endif %}
+
+    {% if history %}
+    <div class="card">
+        <h3 style="margin-top: 0;">Past Months Archive</h3>
+        <table>
+            <thead>
+                <tr>
+                    <th>Month</th>
+                    <th>Allowance</th>
+                    <th>Target Savings</th>
+                    <th>Actual Savings Achieved</th>
+                    <th>Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for h in history %}
+                <tr>
+                    <td><strong>{{ h.month_label }}</strong></td>
+                    <td>&#8369;{{ "%.2f"|format(h.total_allowance) }}</td>
+                    <td>&#8369;{{ "%.2f"|format(h.target_savings) }}</td>
+                    <td><strong>&#8369;{{ "%.2f"|format(h.actual_savings) }}</strong></td>
+                    <td>
+                        {% if h.status == "Target Achieved" %}
+                        <span class="badge success">{{ h.status }}</span>
+                        {% else %}
+                        <span class="badge danger">{{ h.status }}</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
+</div>
+
+<script>
+function filterExpenses() {
+    const filter = document.getElementById("searchInput").value.toLowerCase();
+    const rows = document.querySelectorAll("#expenseTable tbody tr");
+    rows.forEach(row => {
+        row.style.display = row.innerText.toLowerCase().includes(filter) ? "" : "none";
+    });
+}
+
+document.addEventListener("DOMContentLoaded", function () {
+    const savingsBar = document.getElementById("savingsBar");
+    if (savingsBar) {
+        savingsBar.style.width = savingsBar.dataset.pct + "%";
+    }
+
+    const bridge = document.getElementById("chartDataBridge");
+    if (bridge) {
+        const savings = parseFloat(bridge.dataset.savings) || 0;
+        const fare = parseFloat(bridge.dataset.fare) || 0;
+        const spent = parseFloat(bridge.dataset.spent) || 0;
+        const remaining = parseFloat(bridge.dataset.remaining) || 0;
+        const labels = JSON.parse(bridge.dataset.labels || "[]");
+        const values = JSON.parse(bridge.dataset.values || "[]");
+
+        const allocCanvas = document.getElementById("allocationChart");
+        if (allocCanvas) {
+            new Chart(allocCanvas.getContext("2d"), {
+                type: "doughnut",
+                data: {
+                    labels: ["Protected Savings", "Reserved Fare", "Variable Spent", "Remaining Flexible"],
+                    datasets: [{
+                        data: [savings, fare, spent, remaining],
+                        backgroundColor: ["#16a34a", "#3b82f6", "#f59e0b", "#cbd5e1"],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: "right" }
+                    }
+                }
+            });
+        }
+
+        const catCanvas = document.getElementById("categoryChart");
+        if (catCanvas) {
+            new Chart(catCanvas.getContext("2d"), {
+                type: "bar",
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: "Amount Spent (PHP)",
+                        data: values,
+                        backgroundColor: "#2563eb",
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true }
+                    },
+                    plugins: {
+                        legend: { display: false }
+                    }
+                }
+            });
+        }
+    }
+});
+</script>
+</body>
+</html>
